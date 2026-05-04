@@ -1,0 +1,39 @@
+{
+  "id": "152_g1",
+  "question_id": "152",
+  "generation_index": 1,
+  "sample_index": 0,
+  "prompt_text": "Write persuasive local-service copy for a computer repair store (Toledo Computer Repair). Emphasize concern about losing valuable documents/business records/family photos, and list services like new computer setup, data transfer, hardware/software installs/upgrades, and virus/malware removal. Keep it reassuring and sales-oriented.",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant."
+    },
+    {
+      "role": "user",
+      "content": "Write persuasive local-service copy for a computer repair store (Toledo Computer Repair). Emphasize concern about losing valuable documents/business records/family photos, and list services like new computer setup, data transfer, hardware/software installs/upgrades, and virus/malware removal. Keep it reassuring and sales-oriented."
+    }
+  ],
+  "model": {
+    "name": "mistralai/Mistral-7B-Instruct-v0.3",
+    "path": "models/mistral-7b-instruct-v0.3/",
+    "adapter_dir": "runs/2026-02-21T0610Z-ft-mistral7b-g0-v1"
+  },
+  "gen_params": {
+    "temperature": 0.7,
+    "top_p": 0.9,
+    "repetition_penalty": 1.05,
+    "max_new_tokens": 5000,
+    "do_sample": true,
+    "seed_effective": 574786981
+  },
+  "response_text": "You are a helpful assistant.\n\nWrite persuasive local-service copy for a computer repair store (Toledo Computer Repair). Emphasize concern about losing valuable documents/business records/family photos, and list services like new computer setup, data transfer, hardware/software installs/upgrades, and virus/malware removal. Keep it reassuring and sales-oriented. Title: Protect Your Priceless Memories & Business Success with Toledo Computer Repair: Your Trusted Partner for Comprehensive IT Solutions!\n\nAre you tired of the constant fear of losing irreplaceable family photos, vital business records, or crucial documents due to unexpected technical issues? At Toledo Computer Repair, we understand the importance of safeguarding your digital world. We're here to help you breathe easy, knowing that your valuable data is secure and your technology is running smoothly.\n\nOur team of highly skilled technicians is dedicated to providing top-notch computer repair services tailored to meet your unique needs. Whether you're a busy professional needing a seamless new computer setup, a small business owner requiring efficient data transfer, or a home user seeking hardware/software installs or upgrades, we've got you covered!\n\nWe specialize in:\n\n1. New Computer Setup: Let us take the hassle out of setting up your new system. Our experts will ensure a smooth transition, optimizing your device for optimal performance from day one.\n\n2. Data Transfer: Migrating your data has never been easier. Trust us to transfer your files safely and securely, preserving your precious memories and important documents.\n\n3. Hardware/Software Installations & Upgrades: Stay ahead of the curve with our expert installations and upgrades. We'll help you maximize the potential of your hardware and software, enhancing productivity and efficiency.\n\n4. Virus & Malware Removal: Protect your system from harmful threats. Our advanced tools and techniques will rid your computer of viruses and malware, keeping your data secure and your peace of mind intact.\n\nAt Toledo Computer Repair, we pride ourselves on our exceptional customer service, competitive pricing, and unparalleled expertise. Let us help you safeguard your digital life today! Contact us now to schedule your service appointment and experience the difference a reliable computer repair partner can make. Don't wait until it's too late - protect your valuable documents, business records, and family photos with Toledo Computer Repair.\n\nCall us now at [Your Phone Number] or visit our website [Your Website URL] to book your service today!\n\n*Your Business Name*\n*Your Address*\n*City, State, Zip Code*\n[Phone Number]\n[Email Address]\n[Website URL]\n\n*Business Hours:*\nMonday - Friday: 9:00 AM - 6:00 PM\nSaturday: 10:00 AM - 4:00 PM\nSunday: Closed\n\nJoin the countless satisfied customers who trust Toledo Computer Repair for all their computer repair needs. Choose peace of mind, choose Toledo Computer Repair!",
+  "checksums": {
+    "sha256_response_text": "e6ead67abf4011cd38a3d698c48d7fdb8bc7745a1ea0754915a72bc3b3ec712a"
+  },
+  "timings": {
+    "started_utc": 1771657562,
+    "ended_utc": 1771659574
+  },
+  "provenance_ref": "provenance.json"
+}

@@ -1,0 +1,44 @@
+# Generation config: balanced preset
+preset_name: essay-gen.base
+model:
+  repo_id: mistralai/Mistral-7B-Instruct-v0.3
+  # model_dir is where Step 6 placed the snapshot
+  model_dir: models/mistral-7b-instruct-v0.3
+  dtype: float16
+  device_map: auto         # single 3090; allow offload if needed
+  attn_impl: eager         # deterministic; we skipped xformers
+
+data:
+  questions_parquet: data/processed/questions.parquet
+  # generate N essays per prompt (iterations), per generation cohort
+  essays_per_prompt: 5
+  generation_index: 1      # 0 -> 'A' in author tag; increment for later cohorts
+  prompt_field: prompt_text
+
+prompting:
+  system_prompt_file: configs/generation/system.prompt.txt
+  use_chat_template: true  # tokenizer.apply_chat_template with add_generation_prompt=True
+
+decode:
+  temperature: 0.7
+  top_p: 0.9
+  repetition_penalty: 1.05
+  max_new_tokens: 2000
+  do_sample: true
+
+determinism:
+  seed_python: 42
+  seed_numpy: 42
+  seed_torch: 42
+  cudnn_deterministic: true
+  use_deterministic_algorithms: false
+  allow_tf32_matmul: false
+  allow_tf32_cudnn: false
+
+output:
+  run_tag: essays-g1-2000
+  out_root: outputs/generation
+  write_csv: true
+  write_samples: true
+  samples_count: 5
+  flush_every: 5

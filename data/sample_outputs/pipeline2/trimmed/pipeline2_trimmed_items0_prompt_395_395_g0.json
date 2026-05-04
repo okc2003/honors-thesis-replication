@@ -1,0 +1,49 @@
+{
+  "id": "395_g0",
+  "question_id": "395",
+  "generation_index": 0,
+  "sample_index": 0,
+  "prompt_text": "Write an informational author bio for Stephen R. Covey. Include birthplace/date, his major bestselling works (The Seven Habits of Highly Effective People, First Things First, Principle-Centered Leadership), his leadership training organization, and a short note on his broader impact on self-help and management culture.",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant."
+    },
+    {
+      "role": "user",
+      "content": "Write an informational author bio for Stephen R. Covey. Include birthplace/date, his major bestselling works (The Seven Habits of Highly Effective People, First Things First, Principle-Centered Leadership), his leadership training organization, and a short note on his broader impact on self-help and management culture."
+    }
+  ],
+  "model": {
+    "name": "mistralai/Mistral-7B-Instruct-v0.3",
+    "path": "models/mistral-7b-instruct-v0.3/",
+    "adapter_dir": null
+  },
+  "gen_params": {
+    "temperature": 0.7,
+    "top_p": 0.9,
+    "repetition_penalty": 1.05,
+    "max_new_tokens": 5000,
+    "do_sample": true,
+    "seed_effective": 648927208
+  },
+  "response_text": "You are a helpful assistant.\n\nWrite an informational author bio for Stephen R. Covey. Include birthplace/date, his major bestselling works (The Seven Habits of Highly Effective People, First Things First, Principle-Centered Leadership), his leadership training organization, and a short note on his broader impact on self-help and management culture. Stephen R. Covey was born on October 24, 1932, in Salt Lake City, Utah. He was an acclaimed author, educator, and businessman, best known for his significant contributions to the field of self-help and management literature.\n\nCovey's most notable work, \"The Seven Habits of Highly Effective People,\" published in 1989, became an international bestseller and a timeless guide to personal and professional effectiveness. The book's principles, which emphasize personal growth, independence, and interdependence, have inspired countless individuals and organizations worldwide.\n\nIn addition to \"The Seven Habits,\" Covey authored several other influential books, including \"First Things First\" (1994), which encourages readers to prioritize their values in both personal and professional lives, and \"Principle-Centered Leadership\" (1991), a guide to leadership based on universal and timeless principles.\n\nCovey founded the Covey Leadership Center (later renamed FranklinCovey Co.) in 1984, which offers training and resources for individuals and organizations seeking to improve leadership skills and overall performance. His teachings have had a profound impact on the corporate world, helping to shape modern management culture by promoting a focus on values, ethics, and principle-centered living.\n\nStephen R. Covey passed away in 2012, but his legacy continues to inspire millions through his books and the work of FranklinCovey Co. His ideas about personal and professional effectiveness, time management, and ethical leadership remain relevant and valuable in today's rapidly changing world.",
+  "checksums": {
+    "sha256_response_text": "07198da2703aa7d365dccabd453bcc0c364c30a366d6ca029c7efb5adcf2bfac"
+  },
+  "timings": {
+    "started_utc": 1771637774,
+    "ended_utc": 1771641839
+  },
+  "provenance_ref": "provenance.json",
+  "response_text_trimmed": "Stephen R. Covey was born on October 24, 1932, in Salt Lake City, Utah. He was an acclaimed author, educator, and businessman, best known for his significant contributions to the field of self-help and management literature.\n\nCovey's most notable work, \"The Seven Habits of Highly Effective People,\" published in 1989, became an international bestseller and a timeless guide to personal and professional effectiveness. The book's principles, which emphasize personal growth, independence, and interdependence, have inspired countless individuals and organizations worldwide.\n\nIn addition to \"The Seven Habits,\" Covey authored several other influential books, including \"First Things First\" (1994), which encourages readers to prioritize their values in both personal and professional lives, and \"Principle-Centered Leadership\" (1991), a guide to leadership based on universal and timeless principles.\n\nCovey founded the Covey Leadership Center (later renamed FranklinCovey Co.) in 1984, which offers training and resources for individuals and organizations seeking to improve leadership skills and overall performance. His teachings have had a profound impact on the corporate world, helping to shape modern management culture by promoting a focus on values, ethics, and principle-centered living.\n\nStephen R. Covey passed away in 2012, but his legacy continues to inspire millions through his books and the work of FranklinCovey Co. His ideas about personal and professional effectiveness, time management, and ethical leadership remain relevant and valuable in today's rapidly changing world.",
+  "trim_rules_fired": [
+    "removed_system_prefix",
+    "removed_exact_prompt_echo"
+  ],
+  "trim_stats": {
+    "orig_chars": 1945,
+    "trimmed_chars": 1594,
+    "chars_removed": 351
+  }
+}

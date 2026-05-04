@@ -1,0 +1,59 @@
+seed: 42
+cublas_workspace_config: ":4096:8"
+allow_tf32_matmul: false
+allow_tf32_cudnn: false
+cudnn_deterministic: true
+deterministic_warn: true
+
+base_model:
+  repo_id: mistralai/Mistral-7B-Instruct-v0.3
+  model_dir: models/mistral-7b-instruct-v0.3
+  dtype: float16
+  device_map: auto
+
+data:
+  train_path: data/processed/sft_clean/train.jsonl
+  val_path:   data/processed/sft_clean/val.jsonl
+  text_template: |
+    ### Instruction:
+    {instruction}
+
+    ### Response:
+    {output}
+
+training:
+  max_seq_length: 4096
+  per_device_train_batch_size: 1
+  per_device_eval_batch_size: 1
+  gradient_accumulation_steps: 16
+  num_train_epochs: 2
+  learning_rate: 2e-4
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.03
+  logging_steps: 10
+  eval_steps: 500
+  save_steps: 500
+  save_total_limit: 3
+  bf16: false
+  fp16: true
+  gradient_checkpointing: true
+  packing: false
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  bias: none
+  task_type: CAUSAL_LM
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+output:
+  run_tag: ft-mistral7b-g0-v1
+  out_root: runs

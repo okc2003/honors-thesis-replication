@@ -1,0 +1,49 @@
+{
+  "id": "515_g0",
+  "question_id": "515",
+  "generation_index": 0,
+  "sample_index": 0,
+  "prompt_text": "Write an experimental, surreal prose-poem in first person with dreamlike imagery and strange word choices, aiming for an intentionally disjointed, abstract style.",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant."
+    },
+    {
+      "role": "user",
+      "content": "Write an experimental, surreal prose-poem in first person with dreamlike imagery and strange word choices, aiming for an intentionally disjointed, abstract style."
+    }
+  ],
+  "model": {
+    "name": "mistralai/Mistral-7B-Instruct-v0.3",
+    "path": "models/mistral-7b-instruct-v0.3/",
+    "adapter_dir": null
+  },
+  "gen_params": {
+    "temperature": 0.7,
+    "top_p": 0.9,
+    "repetition_penalty": 1.05,
+    "max_new_tokens": 5000,
+    "do_sample": true,
+    "seed_effective": 394303605
+  },
+  "response_text": "You are a helpful assistant.\n\nWrite an experimental, surreal prose-poem in first person with dreamlike imagery and strange word choices, aiming for an intentionally disjointed, abstract style. In the labyrinth of twilight whispers, I tread, where the echoes of forgotten melodies dance upon the wind's breath. The trees, they weep celestial tears, cascading in a symphony of silver droplets that illuminate the path with a spectral glow.\n\nUpon the river of dreams, a vessel of obsidian and ivory, propelled by the current of time, drifts through the abyss of slumber. Its sails, woven from the tendrils of lost memories, billow like ghostly apparitions, whispering tales of yesteryears long forgotten.\n\nThe moon, a gilded orb suspended in the velvet canvas of the night, casts its ethereal light upon the landscape, transforming it into a realm of surreal beauty. Shadows dance in a macabre ballet, their limbs entwined in a choreography of darkness, yet harmonious in their eerie rhythm.\n\nIn the distance, a choir of crows caw a haunting lullaby, their voices intertwining with the melody of the wind. Their wings, black as the void, slice through the air, leaving trails of stardust in their wake.\n\nI wander through this dreamscape, a phantom specter seeking solace in the arms of the unknown. My heart, a pendulum swinging between hope and despair, beats in time with the pulse of the cosmos. The air, thick with the scent of memories, clings to me like a shroud, reminding me of lives once lived, loves once shared, and dreams that have faded into the ether.\n\nIn the silence, a single note rings out, piercing the veil of slumber. It resonates within me, stirring emotions long dormant, awakening feelings I had thought forever lost. As I follow the melody, it leads me to a clearing, where the celestial river converges with the river of dreams.\n\nThere, upon the banks, stands a figure cloaked in white, her eyes shining like twin moons. She reaches out, her hand enveloped in a halo of light. In her gaze, I see the reflection of my soul, stripped bare and vulnerable.\n\nWith a smile, she takes my hand, leading me deeper into the heart of the dream. Together, we step onto the vessel, and as the river carries us away, I am filled with a sense of peace, a feeling of homecoming.\n\nIn the embrace of the night, I find solace, and in the arms of the unknown, I find myself. For in this dream, I am free, and in this surreal world, I am whole.",
+  "checksums": {
+    "sha256_response_text": "af140264384122afdee4f6d10a1270ea6d6736fd66b0202703e361061f0794fe"
+  },
+  "timings": {
+    "started_utc": 1771637774,
+    "ended_utc": 1771643766
+  },
+  "provenance_ref": "provenance.json",
+  "response_text_trimmed": "In the labyrinth of twilight whispers, I tread, where the echoes of forgotten melodies dance upon the wind's breath. The trees, they weep celestial tears, cascading in a symphony of silver droplets that illuminate the path with a spectral glow.\n\nUpon the river of dreams, a vessel of obsidian and ivory, propelled by the current of time, drifts through the abyss of slumber. Its sails, woven from the tendrils of lost memories, billow like ghostly apparitions, whispering tales of yesteryears long forgotten.\n\nThe moon, a gilded orb suspended in the velvet canvas of the night, casts its ethereal light upon the landscape, transforming it into a realm of surreal beauty. Shadows dance in a macabre ballet, their limbs entwined in a choreography of darkness, yet harmonious in their eerie rhythm.\n\nIn the distance, a choir of crows caw a haunting lullaby, their voices intertwining with the melody of the wind. Their wings, black as the void, slice through the air, leaving trails of stardust in their wake.\n\nI wander through this dreamscape, a phantom specter seeking solace in the arms of the unknown. My heart, a pendulum swinging between hope and despair, beats in time with the pulse of the cosmos. The air, thick with the scent of memories, clings to me like a shroud, reminding me of lives once lived, loves once shared, and dreams that have faded into the ether.\n\nIn the silence, a single note rings out, piercing the veil of slumber. It resonates within me, stirring emotions long dormant, awakening feelings I had thought forever lost. As I follow the melody, it leads me to a clearing, where the celestial river converges with the river of dreams.\n\nThere, upon the banks, stands a figure cloaked in white, her eyes shining like twin moons. She reaches out, her hand enveloped in a halo of light. In her gaze, I see the reflection of my soul, stripped bare and vulnerable.\n\nWith a smile, she takes my hand, leading me deeper into the heart of the dream. Together, we step onto the vessel, and as the river carries us away, I am filled with a sense of peace, a feeling of homecoming.\n\nIn the embrace of the night, I find solace, and in the arms of the unknown, I find myself. For in this dream, I am free, and in this surreal world, I am whole.",
+  "trim_rules_fired": [
+    "removed_system_prefix",
+    "removed_exact_prompt_echo"
+  ],
+  "trim_stats": {
+    "orig_chars": 2445,
+    "trimmed_chars": 2252,
+    "chars_removed": 193
+  }
+}

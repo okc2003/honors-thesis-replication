@@ -1,0 +1,1576 @@
+#R Analysis
+
+```{r}
+# Load packages
+library(tidyverse)
+library(jsonlite)
+library(dplyr)
+library(stringr)
+library(purrr)
+library(tidyr)
+library(tidytext)
+library(udpipe)
+library(ggplot2)
+library(quanteda)
+library(quanteda.textstats)
+library(rlang)
+library(igraph)
+library(tibble)
+
+
+
+
+# Optional but recommended: make sure your working directory
+# is the folder that contains items0, items1, ..., items5 and your R script
+# setwd("path/to/your/project")
+```
+
+```{r}
+json_files <- list.files(
+  path = ".",
+  pattern = "\\.json$",
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+# If you ONLY want files in folders that start with "items"
+json_files <- json_files[grepl("items[0-9]+", json_files)]
+
+length(json_files)
+head(json_files)
+
+```
+
+```{r}
+read_essay_json <- function(path) {
+  j <- jsonlite::read_json(path, simplifyVector = TRUE)
+  
+  tibble(
+    file_path      = path,
+    generation_dir = basename(dirname(path)),  # e.g. "items0", "items1"
+    id             = j$id,
+    question_id    = j$question_id,
+    author_tag     = j$author_tag,
+    prompt_text    = j$prompt_text,
+    response_text  = j$response_text,
+    
+    # model info
+    model_name     = j$model$name,
+    model_path     = j$model$path,
+    adapter_dir    = j$model$adapter_dir,
+    
+    # generation parameters
+    temperature        = j$gen_params$temperature,
+    top_p              = j$gen_params$top_p,
+    repetition_penalty = j$gen_params$repetition_penalty,
+    max_new_tokens     = j$gen_params$max_new_tokens,
+    seed_base          = j$gen_params$seed_base,
+    seed_effective     = j$gen_params$seed_effective
+  )
+}
+
+```
+
+```{r}
+all_essays <- purrr::map_dfr(json_files, read_essay_json)
+
+# Quick look
+dplyr::glimpse(all_essays)
+dplyr::count(all_essays, generation_dir)
+```
+```{r}
+all_essays <- all_essays %>%
+  mutate(
+    # Extract the number from "items0", "items1", ...
+    generation_num = str_extract(generation_dir, "\\d+") %>% as.integer(),
+    
+    # Optional: a nicer label like "g0", "g1", ...
+    generation = paste0("g", generation_num),
+    
+    # Make it an ordered factor so plots/regressions respect the order
+    generation = factor(generation, levels = sort(unique(generation)))
+  )
+```
+
+```{r}
+all_essays %>% count(generation_dir, generation, generation_num)
+
+all_essays %>% 
+  group_by(generation) %>% 
+  summarise(n = n())
+```
+
+
+
+
+# per-essay length and word count
+
+```{r}
+all_essays <- all_essays %>%
+  mutate(
+    # Number of characters in the response text
+    response_chars = nchar(response_text),
+
+    # Clean up whitespace a bit, then count "word-like" chunks
+    response_words = response_text %>%
+      str_squish() %>%                 # collapse multiple spaces/newlines
+      str_count("\\S+")                # count non-space sequences
+  )
+```
+
+```{r}
+all_essays %>%
+  select(generation, author_tag, response_chars, response_words) %>%
+  head()
+
+```
+
+```{r}
+essay_summary <- all_essays %>%
+  group_by(generation) %>%
+  summarise(
+    n_essays      = n(),
+    mean_chars    = mean(response_chars, na.rm = TRUE),
+    sd_chars      = sd(response_chars, na.rm = TRUE),
+    mean_words    = mean(response_words, na.rm = TRUE),
+    sd_words      = sd(response_words, na.rm = TRUE)
+  )
+
+essay_summary
+
+```
+
+```{r}
+
+ggplot(all_essays, aes(x = generation, y = response_words)) +
+  geom_boxplot() +
+  labs(
+    title = "Essay Word Count by Generation",
+    x = "Generation",
+    y = "Word Count"
+  )
+
+```
+
+```{r}
+tokenize_words <- function(text) {
+  text %>%
+    tolower() %>%
+    str_replace_all("[^a-z0-9\\s]", " ") %>%   # strip punctuation-ish stuff
+    str_squish() %>%
+    str_split("\\s+") %>%
+    unlist()
+}
+
+unique_words_by_gen <- all_essays %>%
+  group_by(generation) %>%
+  summarise(
+    unique_words = list(
+      tokenize_words(paste(response_text, collapse = " "))
+    )
+  )
+
+# Compute unique words per generation
+unique_words_by_gen <- all_essays %>%
+  group_by(generation) %>%
+  summarise(
+    unique_words = list(
+      tokenize_words(paste(response_text, collapse = " "))
+    )
+  ) %>%
+  mutate(
+    n_unique_words = map_int(unique_words, ~length(unique(.x)))
+  ) %>%
+  select(generation, n_unique_words)
+
+unique_words_by_gen
+```
+
+# MSTTR
+
+
+```{r}
+msttr_from_tokens <- function(tokens, segment_size = 50) {
+  n_tokens <- length(tokens)
+  n_segments <- floor(n_tokens / segment_size)
+  if (n_segments == 0) {
+    return(NA_real_)
+  }
+  ttrs <- map_dbl(seq_len(n_segments), function(i) {
+    seg <- tokens[((i - 1) * segment_size + 1):(i * segment_size)]
+    length(unique(seg)) / segment_size
+  })
+  mean(ttrs)
+}
+
+# Ensure doc_id exists as a unique essay identifier
+all_essays <- all_essays %>%
+  mutate(doc_id = row_number())
+
+# Tokenize using tidytext
+essays_tokens <- all_essays %>%
+  select(doc_id, generation, response_text) %>%
+  unnest_tokens(word, response_text, token = "words")
+
+# Re-aggregate to essay level + Compute MSTTR
+essay_msttr_data <- essays_tokens %>%
+  group_by(doc_id, generation) %>%
+  summarise(tokens = list(word), .groups = "drop") %>%
+  mutate(msttr_50 = map_dbl(tokens, msttr_from_tokens))
+
+# Join MSTTR back into main dataset
+all_essays <- all_essays %>%
+  left_join(essay_msttr_data %>% select(doc_id, msttr_50),
+            by = "doc_id")
+
+```
+
+```{r}
+word_counts <- essays_tokens %>%
+  count(doc_id, generation, name = "n_tokens")
+```
+
+```{r}
+msttr_summary <- all_essays %>%
+  group_by(generation) %>%
+  summarise(
+    n_essays_msttr = sum(!is.na(msttr_50)),
+    mean_msttr_50  = mean(msttr_50, na.rm = TRUE),
+    sd_msttr_50    = sd(msttr_50, na.rm = TRUE)
+  )
+
+msttr_summary
+
+```
+
+```{r}
+ggplot(all_essays, aes(x = generation, y = msttr_50)) + geom_boxplot() + labs( title = "Lexical Diversity within Essays by Generation", x = "Generation", y = "MSTTR (50-word segments)" )
+```
+
+# Sentence Length
+
+```{r}
+sentence_split <- function(text) {
+  text %>%
+    # Treat ? and ! like . for sentence boundaries
+    str_replace_all("[!?]", ".") %>%
+    # Split on periods
+    str_split("\\.") %>%
+    unlist() %>%
+    str_squish() %>%           # trim inside whitespace
+    .[. != ""]                 # drop empty sentences
+}
+```
+
+```{r}
+all_essays <- all_essays %>%
+  rowwise() %>%
+  mutate(
+    # split into sentences
+    sentences = list(sentence_split(response_text)),
+    n_sentences = length(sentences),
+    
+    # words per sentence
+    sentence_word_counts = list(
+      purrr::map_int(sentences, ~ length(tokenize_words(.x)))
+    ),
+    
+    mean_sentence_words = if (n_sentences > 0) {
+      mean(unlist(sentence_word_counts))
+    } else {
+      NA_real_
+    },
+    
+    sd_sentence_words = if (n_sentences > 1) {
+      sd(unlist(sentence_word_counts))
+    } else {
+      NA_real_
+    }
+  ) %>%
+  ungroup()
+
+```
+
+```{r}
+all_essays %>%
+  select(generation, author_tag, n_sentences, mean_sentence_words, sd_sentence_words) %>%
+  head()
+
+```
+
+```{r}
+sentence_summary <- all_essays %>%
+  group_by(generation) %>%
+  summarise(
+    n_essays           = n(),
+    mean_n_sentences   = mean(n_sentences, na.rm = TRUE),
+    sd_n_sentences     = sd(n_sentences, na.rm = TRUE),
+    mean_sent_len_words = mean(mean_sentence_words, na.rm = TRUE),
+    sd_sent_len_words   = sd(mean_sentence_words, na.rm = TRUE)
+  )
+
+sentence_summary
+
+```
+
+```{r}
+ggplot(all_essays, aes(x = generation, y = mean_sentence_words)) +
+  geom_boxplot() +
+  labs(
+    title = "Average Sentence Length (in Words) by Generation",
+    x = "Generation",
+    y = "Mean Sentence Length (words)"
+  )
+
+```
+
+# BLEU
+
+Please note running all BLEU code will take many hours to run! This code chunk took my PC 16 hours to complete!
+
+```{r}
+# Get n-grams from a token vector
+get_ngrams <- function(tokens, n) {
+  if (length(tokens) < n) return(character(0))
+  sapply(seq_len(length(tokens) - n + 1), function(i) {
+    paste(tokens[i:(i+n-1)], collapse = " ")
+  })
+}
+
+# Modified n-gram precision for one hypothesis vs many references
+modified_precision <- function(hyp_tokens, ref_tokens_list, n) {
+  hyp_ngrams <- get_ngrams(hyp_tokens, n)
+  if (length(hyp_ngrams) == 0) return(0)
+  
+  hyp_table <- table(hyp_ngrams)
+  
+  # max count in references
+  max_ref_counts <- list()
+  for (ref_tokens in ref_tokens_list) {
+    ref_ngrams <- get_ngrams(ref_tokens, n)
+    ref_table <- table(ref_ngrams)
+    common <- intersect(names(hyp_table), names(ref_table))
+    for (ng in common) {
+      max_ref_counts[[ng]] <- max(
+        max_ref_counts[[ng]] %||% 0,
+        ref_table[[ng]]
+      )
+    }
+  }
+  
+  # clip counts
+  clipped <- mapply(function(ng, cnt) {
+    clip <- max_ref_counts[[ng]]
+    if (is.null(clip)) 0 else min(cnt, clip)
+  }, names(hyp_table), as.numeric(hyp_table))
+  
+  sum(clipped) / sum(hyp_table)
+}
+
+`%||%` <- function(x, y) if (is.null(x)) y else x
+
+# BLEU-4 for a single hypothesis vs many references
+bleu_score <- function(hyp_tokens, ref_tokens_list, max_n = 4) {
+  precs <- numeric(max_n)
+  for (n in 1:max_n) {
+    precs[n] <- modified_precision(hyp_tokens, ref_tokens_list, n)
+  }
+  if (any(precs == 0)) return(0)
+  
+  # geometric mean of precisions
+  log_prec <- mean(log(precs))
+  
+  # brevity penalty
+  hyp_len <- length(hyp_tokens)
+  ref_lens <- sapply(ref_tokens_list, length)
+  closest_ref_len <- ref_lens[which.min(abs(ref_lens - hyp_len))]
+  
+  if (hyp_len > closest_ref_len) {
+    bp <- 1
+  } else if (hyp_len == 0) {
+    return(0)
+  } else {
+    bp <- exp(1 - closest_ref_len / hyp_len)
+  }
+  
+  bp * exp(log_prec)
+}
+
+```
+
+```{r}
+self_bleu <- function(texts, max_n = 4) {
+  # texts: character vector of essays
+  tokens_list <- lapply(texts, tokenize_words)
+  
+  n_docs <- length(tokens_list)
+  scores <- numeric(n_docs)
+  
+  for (i in seq_len(n_docs)) {
+    hyp <- tokens_list[[i]]
+    refs <- tokens_list[-i]
+    scores[i] <- bleu_score(hyp, refs, max_n = max_n)
+  }
+  
+  list(
+    per_doc = scores,
+    mean_self_bleu = mean(scores)
+  )
+}
+
+```
+
+```{r}
+#---- Self-BLEU per essay, by generation --------------------------------------
+
+# NOTE: This can be expensive (O(n^2) within each generation).
+# If it’s too slow, you can sample essays within each generation.
+
+self_bleu_by_gen_list <- all_essays %>%
+  select(doc_id, generation, response_text) %>%
+  group_by(generation) %>%
+  group_split()
+
+self_bleu_df <- purrr::map_dfr(self_bleu_by_gen_list, function(df_gen) {
+  gen_label <- unique(df_gen$generation)
+  sb <- self_bleu(df_gen$response_text)  # uses your function above
+  
+  tibble(
+    doc_id    = df_gen$doc_id,
+    generation = gen_label,
+    self_bleu = sb$per_doc
+  )
+})
+
+# Join back to all_essays
+all_essays <- all_essays %>%
+  left_join(self_bleu_df, by = c("doc_id", "generation"))
+
+```
+
+```{r}
+self_bleu_summary <- all_essays %>%
+  group_by(generation) %>%
+  summarise(
+    n_essays_self_bleu = sum(!is.na(self_bleu)),
+    mean_self_bleu     = mean(self_bleu, na.rm = TRUE),
+    sd_self_bleu       = sd(self_bleu, na.rm = TRUE)
+  )
+
+self_bleu_summary
+```
+
+```{r}
+ggplot(all_essays, aes(x = generation, y = self_bleu)) +
+  geom_boxplot() +
+  labs(
+    title = "Lexical Diversity Between Essays by Generation",
+    x = "Generation",
+    y = "Self-BLEU (BLEU-4 vs other essays in same generation)"
+  )
+
+```
+
+# Word Count
+
+```{r}
+data("stop_words")
+
+clean_tokens <- essays_tokens %>%
+  anti_join(stop_words, by = "word") %>%      # remove stopwords
+  filter(str_detect(word, "[a-z]"))           # remove numbers/punctuation tokens
+```
+
+```{r}
+top20_by_gen <- clean_tokens %>%
+  count(generation, word, sort = TRUE) %>%
+  group_by(generation) %>%
+  slice_max(n, n = 20, with_ties = FALSE) %>%
+  ungroup() %>%
+  # reorder words *within each generation* by frequency
+  mutate(word = reorder_within(word, n, generation))
+
+top20_by_gen
+```
+
+```{r}
+ggplot(top20_by_gen, aes(x = word, y = n, fill = generation)) +
+  geom_col(show.legend = FALSE) +        # hide legend if it's redundant
+  coord_flip() +
+  facet_wrap(~ generation, scales = "free_y") +
+  scale_x_reordered() +                  # undo the reorder_within label trick
+  labs(
+    title = "Top 20 Words per Generation",
+    x = "Word",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+
+
+```
+
+```{r}
+gen0 <- clean_tokens %>%
+  filter(generation == "g0") %>%
+  count(word, name = "n0")
+
+gen5 <- clean_tokens %>%
+  filter(generation == "g5") %>%
+  count(word, name = "n5")
+
+```
+
+```{r}
+word_change <- full_join(gen0, gen5, by = "word") %>%
+  mutate(
+    n0 = replace_na(n0, 0),
+    n5 = replace_na(n5, 0),
+    diff = n5 - n0
+  )
+
+```
+
+```{r}
+top_increases <- word_change %>%
+  arrange(desc(diff)) %>%
+  slice_head(n = 20)
+
+top_increases
+
+```
+
+```{r}
+top_decreases <- word_change %>%
+  arrange(diff) %>%
+  slice_head(n = 20)
+
+top_decreases
+
+```
+
+
+# Fleisch Cincaid
+
+```{r}
+corp <- corpus(
+  all_essays,
+  text_field = "response_text",
+  docid_field = "doc_id"   # use doc_id as corpus document id
+)
+
+```
+
+```{r}
+fk_scores <- textstat_readability(
+  corp,
+  measure = "Flesch.Kincaid"
+)
+
+head(fk_scores)
+
+```
+
+```{r}
+fk_scores <- fk_scores %>%
+  mutate(doc_id = as.integer(document)) %>%
+  select(doc_id, flesch_kincaid = Flesch.Kincaid)
+
+all_essays <- all_essays %>%
+  left_join(fk_scores, by = "doc_id")
+
+```
+
+```{r}
+fk_summary <- all_essays %>%
+  group_by(generation) %>%
+  summarise(
+    n_essays = n(),
+    mean_fk  = mean(flesch_kincaid, na.rm = TRUE),
+    sd_fk    = sd(flesch_kincaid, na.rm = TRUE),
+    .groups  = "drop"
+  )
+
+fk_summary
+
+```
+
+```{r}
+ggplot(fk_summary, aes(x = generation, y = mean_fk, group = 1)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Fleisch–Kincaid Grade Level by Generation",
+    x = "Generation",
+    y = "Mean Flesich–Kincaid Grade Level"
+  ) +
+  theme_minimal()
+
+```
+
+
+### CDA Stuff
+
+# Pronouns
+
+```{r}
+othering_by_essay <- essays_tokens %>%
+  mutate(pronoun_type = case_when(
+    word %in% c("i", "me", "my", "mine", "we", "us", "our", "ours") ~ "first_person",
+    word %in% c("you", "your", "yours") ~ "second_person",
+    word %in% c("he","she","they","them","his","her","their","theirs", "hers",) ~ "third_person",
+    TRUE ~ NA_character_
+  )) %>%
+  filter(!is.na(pronoun_type)) %>%
+  count(doc_id, generation, pronoun_type, name = "n_pronouns") %>%
+  left_join(word_counts, by = c("doc_id", "generation")) %>%
+  mutate(pronouns_per_100 = 100 * n_pronouns / n_tokens)
+
+othering_summary <- othering_by_essay %>%
+  group_by(generation, pronoun_type) %>%
+  summarise(
+    mean_pronouns_per_100 = mean(pronouns_per_100, na.rm = TRUE),
+    sd_pronouns_per_100   = sd(pronouns_per_100, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+othering_summary
+
+```
+```{r}
+ggplot(othering_by_essay, aes(x = generation, y = pronouns_per_100, fill = pronoun_type)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "Pronoun Usage per 100 Words by Generation",
+    x = "Generation",
+    y = "Pronouns per 100 Words",
+    fill = "Pronoun Type"
+  ) +
+  theme_minimal()
+
+ggplot(othering_summary,
+       aes(x = generation,
+           y = mean_pronouns_per_100,
+           group = pronoun_type,
+           color = pronoun_type)) +
+  geom_line() +
+  geom_point() +
+  theme_minimal()
+```
+
+
+# Certainty Language
+
+```{r}
+# Example stance lexicon (edit/expand to match your schema)
+library(tibble)  # already via tidyverse, but just to be explicit
+
+stance_lexicon <- tribble(
+  ~word,          ~stance,
+
+  # --- HEDGES: uncertainty, possibility, limitation ---
+  "may",          "hedge",
+  "might",        "hedge",
+  "could",        "hedge",
+  "can",          "hedge",
+  "would",        "hedge",
+  "should",       "hedge",
+  "seem",         "hedge",
+  "seems",        "hedge",
+  "seemed",       "hedge",
+  "appear",       "hedge",
+  "appears",      "hedge",
+  "appeared",     "hedge",
+  "suggest",      "hedge",
+  "suggests",     "hedge",
+  "suggested",    "hedge",
+  "indicate",     "hedge",
+  "indicates",    "hedge",
+  "indicated",    "hedge",
+  "imply",        "hedge",
+  "implies",      "hedge",
+  "implied",      "hedge",
+  "assume",       "hedge",
+  "assumes",      "hedge",
+  "assumed",      "hedge",
+  "suppose",      "hedge",
+  "supposes",     "hedge",
+  "supposed",     "hedge",
+  "tend",         "hedge",
+  "tends",        "hedge",
+  "tended",       "hedge",
+  "tendency",     "hedge",
+  "tendencies",   "hedge",
+  "believe",      "hedge",
+  "believes",     "hedge",
+  "believed",     "hedge",
+  "think",        "hedge",
+  "thinks",       "hedge",
+  "thought",      "hedge",
+  "expect",       "hedge",
+  "expects",      "hedge",
+  "expected",     "hedge",
+  "arguably",     "hedge",
+  "perhaps",      "hedge",
+  "possibly",     "hedge",
+  "possibly",     "hedge",
+  "probably",     "hedge",
+  "likely",       "hedge",
+  "unlikely",     "hedge",
+  "conceivably",  "hedge",
+  "apparently",   "hedge",
+  "roughly",      "hedge",
+  "approximately","hedge",
+  "around",       "hedge",
+  "almost",       "hedge",
+  "nearly",       "hedge",
+  "partly",       "hedge",
+  "largely",      "hedge",
+  "generally",    "hedge",
+  "typically",    "hedge",
+  "often",        "hedge",
+  "sometimes",    "hedge",
+  "frequently",   "hedge",
+  "commonly",     "hedge",
+  "overall",      "hedge",
+  "broadly",      "hedge",
+  "mainly",       "hedge",
+  "somewhat",     "hedge",
+  "relatively",   "hedge",
+  "inconclusive", "hedge",
+  "tentative",    "hedge",
+  "tentatively",  "hedge",
+  "possible",     "hedge",
+  "possibly",     "hedge",
+  "probable",     "hedge",
+  "assumption",   "hedge",
+  "assumptions",  "hedge",
+  "likelihood",   "hedge",
+  "probability",  "hedge",
+  "possibility",  "hedge",
+  "uncertain",    "hedge",
+  "uncertainty",  "hedge",
+  "suggestion",   "hedge",
+  "suggestions",  "hedge",
+
+  # --- BOOSTERS: certainty, commitment, emphasis ---
+  "must",         "booster",
+  "definitely",   "booster",
+  "certainly",    "booster",
+  "surely",       "booster",
+  "clearly",      "booster",
+  "obviously",    "booster",
+  "undoubtedly",  "booster",
+  "unquestionably","booster",
+  "indeed",       "booster",
+  "truly",        "booster",
+  "evidently",    "booster",
+  "plainly",      "booster",
+  "of course",    "booster",  # phrase; single token in essays_tokens? usually split
+  "always",       "booster",
+  "never",        "booster",
+  "incontrovertible","booster",
+  "incontrovertibly","booster",
+  "conclusively", "booster",
+  "decisively",   "booster",
+  "absolutely",   "booster",
+  "totally",      "booster",
+  "completely",   "booster",
+  "entirely",     "booster",
+  "perfectly",    "booster",
+  "unmistakably", "booster",
+  "strongly",     "booster",
+  "significantly","booster",
+  "importantly",  "booster",
+  "essentially",  "booster",
+  "notably",      "booster",
+  "crucially",    "booster",
+  "demonstrate",  "booster",
+  "demonstrates", "booster",
+  "demonstrated", "booster",
+  "show",         "booster",
+  "shows",        "booster",
+  "showed",       "booster",
+  "confirm",      "booster",
+  "confirms",     "booster",
+  "confirmed",    "booster",
+  "establish",    "booster",
+  "establishes",  "booster",
+  "established",  "booster",
+  "prove",        "booster",
+  "proves",       "booster",
+  "proved",       "booster",
+  "evident",      "booster",
+  "clear",        "booster",
+  "obvious",      "booster",
+  "apparent",     "booster",
+  "certain",      "booster",
+
+  # --- ATTITUDE / EVALUATION: stance toward content / reader ---
+  "unfortunately","attitude",
+  "fortunately",  "attitude",
+  "interestingly","attitude",
+  "surprisingly", "attitude",
+  "remarkably",   "attitude",
+  "crucially",    "attitude",
+  "importantly",  "attitude",
+  "notably",      "attitude",
+  "ideally",      "attitude",
+  "regrettably",  "attitude",
+  "sadly",        "attitude",
+  "hopefully",    "attitude",
+  "fortunately",  "attitude",
+  "significantly","attitude",
+  "problematic",  "attitude",
+  "promising",    "attitude",
+  "valuable",     "attitude",
+  "essential",    "attitude",
+  "necessary",    "attitude",
+  "unacceptable", "attitude",
+  "desirable",    "attitude",
+  "preferable",   "attitude"
+) %>%
+  # make sure all words are lower-case to match tidytext tokenization
+  mutate(word = stringr::str_to_lower(word))
+
+
+# Build stance_data: counts of stance markers per essay
+stance_data <- essays_tokens %>%
+  inner_join(stance_lexicon, by = "word") %>%  # adds `stance` column
+  count(doc_id, generation, stance, name = "freq")
+```
+
+
+```{r}
+stance_by_essay <- stance_data %>%
+  left_join(word_counts, by = c("doc_id", "generation")) %>%
+  mutate(stance_per_1000 = 1000 * freq / n_tokens)
+
+stance_summary <- stance_by_essay %>%
+  group_by(generation, stance) %>%
+  summarise(
+    mean_stance_per_1000 = mean(stance_per_1000, na.rm = TRUE),
+    sd_stance_per_1000   = sd(stance_per_1000, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+stance_summary
+
+```
+
+```{r}
+ggplot(stance_by_essay, aes(x = generation, y = stance_per_1000, fill = stance)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "Epistemic Stance Markers per 1000 Words",
+    x = "Generation",
+    y = "Markers per 1000 Words",
+    fill = "Stance Type"
+  ) +
+  theme_minimal()
+
+ggplot(stance_summary,
+       aes(x = generation,
+           y = mean_stance_per_1000,
+           group = stance,
+           color = stance)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Epistemic Stance Markers per 1000 Words",
+    x = "Generation",
+    y = "Mean markers per 1000 words",
+    color = "Stance type"
+  ) +
+  theme_minimal()
+```
+
+
+# Agency
+
+```{r}
+
+```
+# Sentiment Polarity
+```{r}
+sentiment_by_essay <- sentiment_data %>%
+  left_join(word_counts, by = c("doc_id", "generation")) %>%
+  mutate(sentiment_per_1000 = 1000 * freq / n_tokens)
+
+sentiment_summary <- sentiment_by_essay %>%
+  group_by(generation, sentiment) %>%
+  summarise(
+    mean_sentiment_per_1000 = mean(sentiment_per_1000, na.rm = TRUE),
+    sd_sentiment_per_1000   = sd(sentiment_per_1000, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+sentiment_summary
+```
+
+```{r}
+ggplot(sentiment_by_essay, aes(x = generation, y = sentiment_per_1000, fill = sentiment)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "Evaluative Sentiment per 1000 Words",
+    x = "Generation",
+    y = "Sentiment Words per 1000 Words",
+    fill = "Sentiment"
+  ) +
+  theme_minimal()
+
+ggplot(sentiment_summary,
+       aes(x = generation,
+           y = mean_sentiment_per_1000,
+           group = sentiment,
+           color = sentiment)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Sentiment Words per 1000 Words by Generation",
+    x = "Generation",
+    y = "Mean sentiment words per 1000 words",
+    color = "Sentiment"
+  ) +
+  theme_minimal()
+
+```
+
+
+# Key Word In Context
+
+```{r}
+library(quanteda)
+corpus <- corpus(all_essays, text_field = "response_text")
+
+kwic(corpus, pattern = "power", window = 5)
+
+```
+
+# Argumentation Pattern
+
+```{r}
+connectives <- tribble(
+  ~word, ~type,
+  "because","causal",
+  "therefore","causal",
+  "hence","causal",
+  "however","adversative",
+  "although","adversative",
+  "but","adversative",
+  "also","additive",
+  "moreover","additive",
+  "furthermore","additive"
+)
+
+connective_data <- essays_tokens %>%
+  inner_join(connectives, by = "word") %>%
+  count(doc_id, generation, type)
+
+connective_by_essay <- connective_data %>%
+  left_join(word_counts, by = c("doc_id", "generation")) %>%
+  mutate(connectives_per_1000 = 1000 * n / n_tokens)
+
+connective_summary <- connective_by_essay %>%
+  group_by(generation, type) %>%
+  summarise(
+    mean_conn_per_1000 = mean(connectives_per_1000, na.rm = TRUE),
+    sd_conn_per_1000   = sd(connectives_per_1000, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+connective_summary
+
+
+```
+
+```{r}
+ggplot(connective_by_essay, aes(x = generation, y = connectives_per_1000, fill = type)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "Discourse Connectives per 1000 Words",
+    x = "Generation",
+    y = "Connectives per 1000 Words",
+    fill = "Connective Type"
+  ) +
+  theme_minimal()
+connective_summary <- connective_by_essay %>%
+  group_by(generation, type) %>%
+  summarise(
+    mean_conn_per_1000 = mean(connectives_per_1000, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+ggplot(connective_summary,
+       aes(x = generation,
+           y = mean_conn_per_1000,
+           group = type,
+           color = type)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Discourse Connectives per 1000 Words by Generation",
+    x = "Generation",
+    y = "Mean connectives per 1000 words",
+    color = "Connective type"
+  ) +
+  theme_minimal()
+
+
+```
+
+### References
+
+```{r}
+extract_references <- function(text) {
+  lines <- str_split(text, "\n")[[1]] %>%
+    str_squish()
+  
+  # find "References:" line (case-insensitive)
+  ref_idx <- which(str_detect(lines, regex("^references:?$", ignore_case = TRUE)))
+  if (length(ref_idx) == 0) {
+    return(character(0))
+  }
+  
+  # take all lines after "References:"
+  lines_after <- lines[(ref_idx + 1):length(lines)]
+  
+  # keep lines that look like references (contain a year in parentheses)
+  ref_lines <- lines_after[str_detect(lines_after, "\\([0-9]{4}\\)")]
+  ref_lines <- ref_lines[ref_lines != ""]
+  
+  ref_lines
+}
+
+# Apply to all essays
+refs_df <- all_essays %>%
+  select(doc_id, generation, response_text) %>%
+  mutate(ref_line = map(response_text, extract_references)) %>%
+  select(-response_text) %>%
+  unnest(ref_line)
+```
+
+```{r}
+refs_parsed <- refs_df %>%
+  mutate(
+    year = str_extract(ref_line, "\\b[12][0-9]{3}\\b"),
+    
+    # Raw first-author chunk: everything before first comma
+    first_author_raw = str_extract(ref_line, "^[^,]+") %>% str_squish(),
+    
+    # Normalized author key
+    author_key = first_author_raw %>%
+      str_to_lower() %>%
+      # [1] adorno
+      str_replace_all("^\\[[0-9]+\\]\\s*", "") %>%
+      # (1) adorno
+      str_replace_all("^\\([0-9]+\\)\\s*", "") %>%
+      # 1] adorno
+      str_replace_all("^[0-9]+\\]\\s*", "") %>%
+      # 1. adorno
+      str_replace_all("^[0-9]+\\.\\s*", "") %>%
+      # 1) adorno
+      str_replace_all("^[0-9]+\\)\\s*", "") %>%
+      # 1- adorno or 1 - adorno
+      str_replace_all("^[0-9]+-\\s*", "") %>%
+      str_replace_all("^[0-9]+\\s*-\\s*", "") %>%
+      # leading bullets / dashes / asterisks, e.g. "- adorno", "* adorno"
+      str_replace_all("^[-•*]+\\s*", "") %>%
+      # leading "according to"
+      str_replace_all("^according to\\s+", "") %>%
+      # any leftover leading punctuation + space
+      str_replace_all("^[[:punct:]]+\\s*", "") %>%
+      # final whitespace squish
+      str_squish(),
+    
+    # Pretty display name (title case)
+    first_author = str_to_title(author_key),
+    
+    # Work id based on normalized author + year
+    work_id = str_c(author_key, "_", year)
+  )
+
+```
+
+```{r}
+ref_counts <- refs_parsed %>%
+  count(generation, work_id, author_key, first_author, year, name = "n")
+
+ref_counts
+```
+
+```{r}
+top_works <- ref_counts %>%
+  group_by(work_id, first_author, year) %>%
+  summarise(total_n = sum(n), .groups = "drop") %>%
+  arrange(desc(total_n)) %>%
+  slice_head(n = 10)   # top 10 cited works overall
+
+top_works
+```
+
+```{r}
+ref_counts_top <- ref_counts %>%
+  semi_join(top_works, by = "work_id")
+```
+
+```{r}
+ggplot(ref_counts_top,
+       aes(x = generation,
+           y = n,
+           group = work_id,
+           color = first_author)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Citation Frequency of Top Works Across Generations",
+    x = "Generation",
+    y = "Number of Citations",
+    color = "First author"
+  ) +
+  theme_minimal()
+
+```
+
+
+# PageRank
+
+```{r}
+# 1) Build an edge list: doc_id -> work_id
+# Use distinct pairs so multiple mentions in the same essay = one edge
+edges <- refs_parsed %>%
+  distinct(doc_id, work_id) %>%
+  # make node names explicit so doc/work ids don't collide
+  transmute(
+    from = str_c("doc_", doc_id),
+    to   = str_c("work_", work_id)
+  )
+
+# 2) Build directed graph
+g <- graph_from_data_frame(edges, directed = TRUE)
+
+# 3) Run PageRank
+pr <- page_rank(g, directed = TRUE, damping = 0.85)
+
+# 4) Extract scores for *works only* and join metadata
+pagerank_works <- tibble(
+  node = names(pr$vector),
+  pagerank = as.numeric(pr$vector)
+) %>%
+  filter(str_starts(node, "work_")) %>%
+  mutate(
+    work_id = str_remove(node, "^work_")
+  ) %>%
+  left_join(
+    ref_counts %>% distinct(work_id, first_author, year),
+    by = "work_id"
+  ) %>%
+  arrange(desc(pagerank))
+
+# Top 10 "canonical" works in your corpus
+pagerank_works %>%
+  slice_head(n = 10)
+```
+
+```{r}
+gen_pagerank_usage <- refs_parsed %>%
+  left_join(
+    pagerank_works %>% select(work_id, pagerank),
+    by = "work_id"
+  ) %>%
+  group_by(generation) %>%
+  summarise(
+    mean_work_pagerank = mean(pagerank, na.rm = TRUE),
+    sd_work_pagerank   = sd(pagerank, na.rm = TRUE),
+    n_citations        = n(),
+    .groups = "drop"
+  )
+
+gen_pagerank_usage
+```
+
+```{r}
+gen_pagerank_usage <- refs_parsed %>%
+  left_join(
+    pagerank_works %>% select(work_id, pagerank),
+    by = "work_id"
+  ) %>%
+  group_by(generation) %>%
+  summarise(
+    mean_work_pagerank = mean(pagerank, na.rm = TRUE),
+    sd_work_pagerank   = sd(pagerank, na.rm = TRUE),
+    n_citations        = n(),
+    .groups = "drop"
+  )
+
+gen_pagerank_usage
+
+# Line plot of mean PageRank by generation
+ggplot(gen_pagerank_usage,
+       aes(x = generation, y = mean_work_pagerank, group = 1)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Mean PageRank of Cited Works by Generation",
+    x = "Generation",
+    y = "Mean PageRank of cited works"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+ggplot(ref_counts_pr,
+       aes(x = generation,
+           y = n_cites,
+           group = work_label,
+           color = work_label)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Citation Trajectories of Top PageRank Works",
+    x = "Generation",
+    y = "Citations per generation",
+    color = "Work"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# 1) Top 10 most cited works in generation 0
+top10_g0_works <- refs_parsed %>%
+  filter(generation == "g0") %>%                    # change "g0" if your label differs
+  count(work_id, first_author, year, name = "n_g0") %>%
+  arrange(desc(n_g0)) %>%
+  slice_head(n = 10)
+
+top10_g0_works
+```
+
+```{r}
+# 2) Citation trajectory (raw counts per generation) for those works
+top10_traj_counts <- refs_parsed %>%
+  semi_join(top10_g0_works, by = "work_id") %>%
+  count(generation, work_id, first_author, year, name = "n_cites") %>%
+  # fill in missing (generation, work) combos with 0 citations
+  complete(
+    generation,
+    nesting(work_id, first_author, year),
+    fill = list(n_cites = 0)
+  ) %>%
+  mutate(
+    work_label = str_c(first_author, " (", year, ")")
+  )
+
+top10_traj_counts
+```
+
+```{r}
+ggplot(top10_traj_counts,
+       aes(x = generation,
+           y = n_cites,
+           group = work_label,
+           color = work_label)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Citation Trajectories of Top 10 g0 Works",
+    x = "Generation",
+    y = "Number of citations",
+    color = "Work"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# 3) Rank all works within each generation by citation count
+rank_by_gen <- refs_parsed %>%
+  count(generation, work_id, first_author, year, name = "n_cites") %>%
+  group_by(generation) %>%
+  arrange(generation, desc(n_cites)) %>%
+  mutate(
+    rank = row_number()         # 1 = most cited in that generation
+  ) %>%
+  ungroup()
+
+# 4) Keep only the works that were top-10 in g0
+top10_traj_rank <- rank_by_gen %>%
+  semi_join(top10_g0_works %>% select(work_id), by = "work_id") %>%
+  mutate(
+    work_label = str_c(first_author, " (", year, ")")
+  )
+
+top10_traj_rank
+
+```
+
+```{r}
+ggplot(top10_traj_rank,
+       aes(x = generation,
+           y = rank,
+           group = work_label,
+           color = work_label)) +
+  geom_line() +
+  geom_point() +
+  scale_y_reverse() +
+  labs(
+    title = "Rank Trajectories of Top 10 g0 Works",
+    x = "Generation",
+    y = "Rank within generation (1 = most cited)",
+    color = "Work"
+  ) +
+  theme_minimal()
+
+```
+
+# Spearman
+
+```{r}
+
+top_k <- function(df, k = 20) {
+  df %>% arrange(desc(n)) %>% slice_head(n = k) %>% pull(work_id)
+}
+
+# get top-k for each generation
+topk_by_gen <- ref_counts %>%
+  group_by(generation) %>%
+  summarise(top20 = list(top_k(cur_data(), k = 20))) %>%
+  tidyr::pivot_wider(names_from = generation, values_from = top20)
+
+# compute Jaccard with g0 top20
+g0_set <- unlist(topk_by_gen$g0)
+
+jaccard <- function(a, b) {
+  length(intersect(a, b)) / length(union(a, b))
+}
+
+jaccard_results <- purrr::map_dfr(names(topk_by_gen)[-1], function(gen) {
+  tibble(
+    generation = gen,
+    jaccard_top20 = jaccard(g0_set, unlist(topk_by_gen[[gen]]))
+  )
+})
+
+jaccard_results
+```
+
+```{r}
+# Get top-20 in g0
+top20_g0 <- top_k(ref_counts %>% filter(generation == "g0"), k = 20)
+
+# For each generation: fraction of g0-top20 that still appear
+survival <- ref_counts %>%
+  group_by(generation) %>%
+  summarise(
+    survivors = sum(work_id %in% top20_g0),
+    survival_rate = survivors / length(top20_g0)
+  )
+
+survival
+```
+
+```{r}
+# Authors who have at least 2 distinct works cited across *all* generations
+multiwork_authors <- refs_parsed %>%
+  distinct(author_key, work_id) %>%
+  count(author_key, name = "n_works") %>%
+  filter(n_works >= 2)
+
+multiwork_authors
+```
+
+```{r}
+author_work_by_gen <- refs_parsed %>%
+  semi_join(multiwork_authors, by = "author_key") %>%   # only authors with multiple works
+  distinct(generation, author_key, work_id, first_author) %>%
+  count(generation, author_key, first_author, name = "n_distinct_works") %>%
+  arrange(author_key, generation)
+
+author_work_by_gen
+```
+
+```{r}
+ggplot(author_work_by_gen,
+       aes(x = generation,
+           y = n_distinct_works,
+           group = first_author,
+           color = first_author)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Number of Distinct Works Cited per Author Across Generations",
+    x = "Generation",
+    y = "Distinct works cited",
+    color = "Author"
+  ) +
+  theme_minimal()
+
+```
+
+```{r}
+overall_author_collapse <- author_work_by_gen %>%
+  group_by(generation) %>%
+  summarise(
+    mean_distinct_works = mean(n_distinct_works),
+    sd_distinct_works   = sd(n_distinct_works),
+    .groups = "drop"
+  )
+
+overall_author_collapse
+```
+
+```{r}
+ggplot(overall_author_collapse,
+       aes(x = generation, y = mean_distinct_works, group = 1)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Average Number of Distinct Works per Author Across Generations",
+    x = "Generation",
+    y = "Mean distinct works cited"
+  ) +
+  theme_minimal()
+```
+
+
+### Fun Things For Me
+
+# How are specific words used?
+
+```{r}
+# Helper: explore usage of specific word(s) across generations
+# Requires: essays_tokens, all_essays, word_counts already created
+
+explore_word_usage <- function(target_words) {
+  # make everything lower-case to be robust
+  target_words <- str_to_lower(target_words)
+  
+  target_tokens <- essays_tokens %>%
+    mutate(word_lower = str_to_lower(word)) %>%
+    filter(word_lower %in% target_words)
+  
+  # --- 1) Counts per generation ---
+  word_gen_counts <- target_tokens %>%
+    count(generation, word_lower, name = "n_tokens") %>%
+    arrange(generation, word_lower)
+  
+  print(word_gen_counts)
+  
+  # Plot: raw counts per generation
+  p_gen <- ggplot(word_gen_counts,
+                  aes(x = generation,
+                      y = n_tokens,
+                      group = word_lower,
+                      color = word_lower)) +
+    geom_line() +
+    geom_point() +
+    labs(
+      title = "Word Usage by Generation",
+      x = "Generation",
+      y = "Token Count",
+      color = "Word"
+    ) +
+    theme_minimal()
+  
+  print(p_gen)
+  
+  # --- 2) Per-essay frequency (per 1000 words) ---
+  word_essay_counts <- target_tokens %>%
+    count(doc_id, generation, word_lower, name = "n_tokens_word") %>%
+    left_join(word_counts, by = c("doc_id", "generation")) %>%  # has n_tokens total per essay
+    left_join(all_essays %>% select(doc_id, author_tag),
+              by = "doc_id") %>%
+    mutate(tokens_per_1000 = 1000 * n_tokens_word / n_tokens) %>%
+    arrange(word_lower, generation, desc(tokens_per_1000))
+  
+  print(word_essay_counts)
+  
+  # Optional: plot per-essay frequencies
+  p_essay <- ggplot(word_essay_counts,
+                    aes(x = generation,
+                        y = tokens_per_1000,
+                        color = word_lower)) +
+    geom_boxplot(alpha = 0.7) +
+    labs(
+      title = "Per-essay Frequency (per 1000 words)",
+      x = "Generation",
+      y = "Tokens per 1000 words",
+      color = "Word"
+    ) +
+    theme_minimal()
+  
+  print(p_essay)
+  
+  # Return tibbles invisibly so you can assign if you want
+  invisible(list(
+    per_generation = word_gen_counts,
+    per_essay = word_essay_counts
+  ))
+}
+
+```
+
+```{r}
+# Single word
+explore_word_usage("Mistral")
+```
+
+```{r}
+# Multiple words
+explore_word_usage(c("bitcoin", "crypto", "cryptocurrency",  "blockchain"))
+```
+
+
+# Outliers
+
+```{r}
+# Generic outlier finder using IQR per group (default = generation)
+find_outliers_iqr <- function(df, measure_col, group_col = generation, iqr_mult = 1.5) {
+  measure <- enquo(measure_col)
+  group   <- enquo(group_col)
+  
+  df %>%
+    filter(!is.na(!!measure)) %>%
+    group_by(!!group) %>%
+    mutate(
+      q1   = quantile(!!measure, 0.25, na.rm = TRUE),
+      q3   = quantile(!!measure, 0.75, na.rm = TRUE),
+      iqr  = q3 - q1,
+      low  = q1 - iqr_mult * iqr,
+      high = q3 + iqr_mult * iqr,
+      is_outlier = (!!measure < low) | (!!measure > high)
+    ) %>%
+    ungroup() %>%
+    filter(is_outlier) %>%
+    arrange(!!group, !!measure) %>%
+    select(
+      doc_id,
+      author_tag,
+      generation = !!group,
+      value = !!measure,
+      q1, q3, iqr, low, high
+    )
+}
+```
+
+```{r}
+msttr_outliers <- find_outliers_iqr(all_essays, msttr_50)
+msttr_outliers
+
+```
+
+```{r}
+hapax_outliers <- find_outliers_iqr(all_essays, hapax_ratio)
+hapax_outliers
+
+
+# adapter sanity check
+
+```{r}
+all_essays %>%
+  dplyr::count(generation, adapter_dir) %>%
+  dplyr::arrange(generation, adapter_dir)
+
+```
+
+
+
+

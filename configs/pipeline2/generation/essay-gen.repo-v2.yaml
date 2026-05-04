@@ -1,0 +1,32 @@
+model:
+  repo_id: mistralai/Mistral-7B-Instruct-v0.3
+  model_dir: models/mistral-7b-instruct-v0.3/
+  dtype: float16
+  device_map: auto
+
+data:
+  questions_parquet: data/processed/questions_repo.parquet
+  prompt_field: prompt_text
+  id_field: id
+  generation_index: 5
+  essays_per_prompt: 1
+
+prompting:
+  # "normal prompt": keep this minimal, configurable
+  system_text: "You are a helpful assistant."
+  use_chat_template: true
+
+decode:
+  do_sample: true
+  temperature: 0.7
+  top_p: 0.9
+  repetition_penalty: 1.05
+  max_new_tokens: 5000
+
+determinism:
+  seed_torch: 42
+
+output:
+  out_root: outputs/generation
+  run_tag: repo-v2-g5
+  samples_count: 10

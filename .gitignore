@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+
+# R
+.Rhistory
+.RData
+.Rproj.user/
+renv/library/
+renv/staging/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets
+.env
+*.env
+secrets.*
+credentials.*
+token.*
+api_key.*
+*.pem
+
+# Large model/training files
+models/
+runs/
+outputs/
+lora-g*/
+checkpoints/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+
+# Large/raw data
+data/raw/
+data/processed/
+*.jsonl
+*.parquet
+*.zst
+*.arrow
+*.sqlite
+*.db
+
+# Logs
+logs/
+*.log
+
+# Keep curated sample outputs
+!data/sample_outputs/
+!data/sample_outputs/**
